@@ -1246,13 +1246,19 @@ local function getModules(containers: { Instance }): { ModuleScript }
 		totalModules = mergeArrays(totalModules, modules)
 	end
 	if SETTINGS.USE_COLLECTION_SERVICE and TAG ~= "" then
+		local found: { [ModuleScript]: true } = {}
+		for _, module in totalModules do
+			found[module] = true
+		end
+
 		local function addTaggedModule(parent: Instance, module: ModuleScript)
 			if not keepModule(parent, module) then
 				return
 			end
-			if table.find(totalModules, module) then
+			if found[module] then
 				return
 			end
+			found[module] = true
 			table.insert(totalModules, module)
 		end
 
