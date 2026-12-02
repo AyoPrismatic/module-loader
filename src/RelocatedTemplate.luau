@@ -4,8 +4,8 @@
 
 	The ModuleLoader writes two attributes on every pointer at relocation time:
 		_RelocatedService	"ServerScriptService" or "ReplicatedStorage"
-		_RelocatedPath		dot-separated path under that service's RELOCATED_MODULES
-							folder (e.g. "Gameplay.Combat.Shared.DamageMath")
+		_RelocatedPath		slash-separated path under that service's RELOCATED_MODULES
+							folder (e.g. "Gameplay/Combat/Shared/DamageMath")
 
 	The pointer resolves by walking the path with WaitForChild so first-join
 	clients tolerate slow replication. When pointing to ServerScriptService,
@@ -42,7 +42,7 @@ local service = SERVICE_BY_NAME[relocatedService]
 local current: Instance? = service:WaitForChild("RELOCATED_MODULES", WAIT_PER_SEGMENT)
 assert(current, `{relocatedService} missing 'RELOCATED_MODULES' folder for pointer '{script:GetFullName()}'`)
 
-for segment in string.gmatch(relocatedPath, "[^%.]+") do
+for segment in string.gmatch(relocatedPath, "[^/]+") do
 	current = (current :: Instance):WaitForChild(segment, WAIT_PER_SEGMENT)
 	assert(current, `Relocated pointer '{script:GetFullName()}' could not resolve segment '{segment}' of path '{relocatedPath}'`)
 end

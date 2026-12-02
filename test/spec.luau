@@ -260,7 +260,7 @@ test("relocation/to-server-script-service", function()
 	take()
 end)
 
-known("bug/relocation-with-dots-in-names", "upstream bug (fixed in 4.0.1): paths are joined with dots", function()
+test("bug/relocation-with-dots-in-names", function()
 	local Loader, node = loader(true)
 	local box = folder("Server", H.services.ServerScriptService)
 	local version = folder("pkg@1.2.0", box, { RelocateToReplicatedStorage = true })

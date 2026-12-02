@@ -1,7 +1,7 @@
 {
-	"passed": 10,
+	"passed": 11,
 	"failed": 0,
-	"known_failures": 1,
+	"known_failures": 0,
 	"tests": [
 		{"id": "start/priorities-and-lifecycle", "status": "pass"},
 		{"id": "start/filters", "status": "pass"},
@@ -13,6 +13,6 @@
 		{"id": "client-loaded-state", "status": "pass"},
 		{"id": "relocation/to-replicated-storage", "status": "pass"},
 		{"id": "relocation/to-server-script-service", "status": "pass"},
-		{"id": "bug/relocation-with-dots-in-names", "status": "known_failure", "note": "upstream bug (fixed in 4.0.1): paths are joined with dots"}
+		{"id": "bug/relocation-with-dots-in-names", "status": "pass"}
 	]
 }

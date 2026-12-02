@@ -195,8 +195,8 @@ export type KeepModulePredicate = (container: Instance, module: ModuleScript) ->
 
 -- One entry per relocated module, JSON-encoded into the _RelocationManifest attribute.
 type RelocationManifestEntry = {
-	RelocatedPath: string, -- dotted path under RELOCATED_MODULES (where the real module now lives)
-	ServerScriptServicePath: string?, -- original dotted path under ServerScriptService (nil when relocated from elsewhere)
+	RelocatedPath: string, -- path under RELOCATED_MODULES, joined with / (where the real module now lives)
+	ServerScriptServicePath: string?, -- original path under ServerScriptService (nil when relocated from elsewhere)
 	Attributes: { [string]: any }?, -- loader-filter attributes mirrored onto rebuilt client pointers
 	DescendantCount: number?, -- subtree size at relocation time (nil when zero), so clients can await the full subtree
 }
@@ -485,7 +485,7 @@ end
 -----------------------------
 
 --[[
-	Returns the dot-separated path from <code>module</code> up to (but excluding) <code>container</code>.
+	Returns the slash-separated path from <code>module</code> up to (but excluding) <code>container</code>.
 ]]
 local function getDottedPathToContainer(module: Instance, container: Instance): string
 	local segments = { module.Name }
@@ -494,12 +494,12 @@ local function getDottedPathToContainer(module: Instance, container: Instance): 
 		table.insert(segments, 1, current.Name)
 		current = current.Parent
 	end
-	return table.concat(segments, ".")
+	return table.concat(segments, "/")
 end
 
 --[[
-	Returns the dot-separated path from <code>service</code> (exclusive) down to <code>instance</code>
-	(inclusive), e.g. "Gameplay.Combat.DamageMath". Returns <code>nil</code> if <code>instance</code>
+	Returns the slash-separated path from <code>service</code> (exclusive) down to <code>instance</code>
+	(inclusive), e.g. "Gameplay/Combat/DamageMath". Returns <code>nil</code> if <code>instance</code>
 	is not a descendant of <code>service</code>. Unlike getDottedPathToContainer this anchors to a
 	service so the client can rebuild the full original hierarchy under its own local ServerScriptService.
 ]]
@@ -513,7 +513,7 @@ local function getDottedPathFromService(instance: Instance, service: Instance): 
 	if current ~= service then
 		return nil
 	end
-	return table.concat(segments, ".")
+	return table.concat(segments, "/")
 end
 
 --[[
@@ -608,7 +608,7 @@ local function resolveRelocationTarget(module: ModuleScript, depth: number?): Mo
 		return module
 	end
 	local current: Instance? = service:FindFirstChild("RELOCATED_MODULES")
-	for segment in string.gmatch(path, "[^%.]+") do
+	for segment in string.gmatch(path, "[^/]+") do
 		if not current then
 			return module
 		end
@@ -1318,7 +1318,7 @@ local function rebuildServerScriptServiceHierarchy(manifest: { any })
 			continue
 		end
 
-		local segments: { string } = string.split(originalPath, ".")
+		local segments: { string } = string.split(originalPath, "/")
 		local leafName = table.remove(segments) :: string
 
 		local parent = getOrCreateClientFolderPath(ServerScriptService, segments)
@@ -1486,7 +1486,7 @@ local function waitForRelocatedTree()
 			continue
 		end
 		local current: Instance? = root
-		for segment in string.gmatch(entry.RelocatedPath, "[^%.]+") do
+		for segment in string.gmatch(entry.RelocatedPath, "[^/]+") do
 			local budget = deadline - os.clock()
 			if budget > 0 then
 				current = (current :: Instance):WaitForChild(segment, budget)
