@@ -1,0 +1,284 @@
+--!nocheck
+-- Module Loader spec. Run from the repo root: `lune run test/spec` (optional arg: id filter). There is no upstream
+-- suite in the repository. Server and client copies run on fake instances, Actors are not covered.
+-- Results: test/tests.json.
+
+local setup = require("./setup")
+local H, loader, json = setup.H, setup.loader, setup.json
+local test, known, eq, deepEq, throws = H.test, H.known, H.eq, H.deepEq, H.throws
+local task = H.task
+
+local log = {}
+local function take()
+	local copy = table.concat(log, " ")
+	table.clear(log)
+	return copy
+end
+-- a module that logs its require, Init and Start
+local function module(name, parent, attributes, value)
+	local node = H.module(name, parent, function()
+		table.insert(log, name)
+		return if value ~= nil then value else {
+			Init = function()
+				table.insert(log, `{name}:Init`)
+			end,
+			Start = function()
+				table.insert(log, `{name}:Start`)
+			end,
+		}
+	end)
+	for key, v in attributes or {} do
+		node:SetAttribute(key, v)
+	end
+	return node
+end
+local function folder(name, parent, attributes)
+	local node = H.instance("Folder", name, parent or H.services.ReplicatedStorage)
+	for key, v in attributes or {} do
+		node:SetAttribute(key, v)
+	end
+	return node
+end
+local function words(text)
+	local list = string.split(text, " ")
+	table.sort(list)
+	return table.concat(list, " ")
+end
+
+-- Loading ------------------------------------------------------------------------------------------
+
+test("start/priorities-and-lifecycle", function()
+	local Loader, node = loader(true)
+	local box = folder("Box")
+	module("Low", box, { LoaderPriority = -1 })
+	module("High", box, { LoaderPriority = 5 })
+	module("Mid", box)
+	module("Value", box, { LoaderPriority = 4 }, 42)
+	eq(Loader.IsServerLoaded(), false)
+	Loader.Start(box)
+	eq(take(), "High Value Mid Low High:Init Mid:Init Low:Init High:Start Mid:Start Low:Start")
+	eq(Loader.IsServerLoaded(), true)
+	eq(node:GetAttribute("ServerLoaded"), true)
+	eq(Loader.GetServerLoadedTimestamp() ~= nil, true)
+	throws(function()
+		Loader.Start(box)
+	end, "more than once")
+end)
+
+test("start/filters", function()
+	for _, is_server in { true, false } do
+		local Loader, node = loader(is_server)
+		if not is_server then
+			node:SetAttribute("_RelocationManifest", "[]")
+			node:SetAttribute("RelocationComplete", true)
+		end
+		local box = folder("Box")
+		module("Client", box, { ClientOnly = true })
+		module("Server", box, { ServerOnly = true })
+		module("Ignored", box, { IgnoreLoader = true })
+		local sub = folder("Sub", box, { ServerOnly = true })
+		module("Deep", sub)
+		module("DeepBoth", sub, { ServerOnly = false })
+		module("Child", module("Parent", box))
+		Loader.ChangeSettings({ FOLDER_SEARCH_DEPTH = 2 })
+		Loader.Start(box)
+		task.wait()
+		local all = {}
+		for word in string.gmatch(take(), "%a+") do
+			if word ~= "Init" and word ~= "Start" then
+				all[word] = true
+			end
+		end
+		deepEq(
+			{ all.Client or false, all.Server or false, all.Ignored or false, all.Deep or false, all.DeepBoth, all.Child or false, all.Parent },
+			{ not is_server, is_server, false, is_server, true, false, true }
+		)
+	end
+end)
+
+test("start/search-depth-and-custom", function()
+	local Loader = loader(true)
+	local box = folder("Box")
+	module("One", box)
+	module("Two", folder("Sub", box))
+	Loader.StartCustom(function(container, m)
+		return container == box and m.Name ~= "One"
+	end, box)
+	eq(take(), "")
+	Loader = loader(true)
+	Loader.ChangeSettings({ FOLDER_SEARCH_DEPTH = 2 })
+	Loader.StartCustom(function(_, m)
+		return m.Name ~= "One"
+	end, box)
+	eq(take(), "Two Two:Init Two:Start")
+end)
+
+test("start/errors-and-yields", function()
+	local Loader = loader(true)
+	local box = folder("Box")
+	H.module("Broken", box, function()
+		error("boom")
+	end):SetAttribute("LoaderPriority", 9)
+	H.module("BadInit", box, function()
+		return {
+			Init = function()
+				error("init")
+			end,
+			Start = function()
+				table.insert(log, "BadInit:Start")
+			end,
+		}
+	end):SetAttribute("LoaderPriority", 8)
+	H.module("Slow", box, function()
+		task.wait(0.5)
+		return {
+			Init = function()
+				task.wait(0.5)
+				table.insert(log, "Slow:Init")
+			end,
+		}
+	end):SetAttribute("LoaderPriority", 7)
+	module("Fine", box)
+	local done = false
+	task.spawn(function()
+		Loader.Start(box)
+		done = true
+	end)
+	eq(done, false)
+	task.wait(1.1)
+	eq(done, true)
+	eq(take(), "Fine Slow:Init Fine:Init BadInit:Start Fine:Start")
+	local warnings = table.concat(H.scheduler.warnings, "\n")
+	for _, text in { "Failed to load module Broken", "boom", "Failed to init module BadInit" } do
+		eq(string.find(warnings, text, 1, true) ~= nil, true, text)
+	end
+	table.clear(H.scheduler.warnings)
+end)
+
+test("tags/modules-and-folders", function()
+	local Loader = loader(true, { UseCollectionService = true, LoaderTag = "TAG1" })
+	local box, outside = folder("Box"), folder("Outside")
+	module("In", box):AddTag("TAG1")
+	module("Out", outside):AddTag("TAG1")
+	local tagged = folder("Tagged", outside)
+	tagged:AddTag("TAG1")
+	module("Deep", folder("Sub", tagged))
+	Loader.Start(box)
+	eq(words(take()), words("In Out Deep In:Init Out:Init Deep:Init In:Start Out:Start Deep:Start"))
+end)
+
+test("duplicates/same-table-runs-once", function()
+	local Loader = loader(true)
+	local box = folder("Box")
+	local real = module("Real", box, { LoaderPriority = 1 })
+	H.module("Alias", box, function()
+		return H.require(real)
+	end)
+	Loader.Start(box)
+	eq(take(), "Real Real:Init Real:Start")
+end)
+
+test("client/waits-for-the-server-and-persistent", function()
+	local Loader, node = loader(false, { ClientWaitForServer = true, ClientWaitForPersistentLoaded = true })
+	local box = folder("Box")
+	module("A", box)
+	task.spawn(Loader.Start, box)
+	eq(take(), "")
+	node:SetAttribute("_RelocationManifest", "[]")
+	node:SetAttribute("RelocationComplete", true)
+	task.wait()
+	eq(take(), "")
+	node:SetAttribute("ServerLoaded", true)
+	task.wait()
+	H.services.Workspace:SetAttribute("IsPersistentLoaded", true)
+	task.wait()
+	eq(take(), "A A:Init A:Start")
+	eq(Loader.IsPersistentLoaded(), true)
+	H.services.Workspace:SetAttribute("IsPersistentLoaded", nil)
+end)
+
+test("client-loaded-state", function()
+	local Loader, node = loader(true)
+	local player = H.player("Visitor")
+	eq(Loader.IsClientLoaded(player), false)
+	local result
+	task.spawn(function()
+		result = Loader.WaitForLoadedClient(player)
+	end)
+	H.fire(node.LoadedEvent.OnServerEvent, player)
+	task.wait()
+	eq(result, true)
+	eq(Loader.IsClientLoaded(player), true)
+end)
+
+-- Relocation -----------------------------------------------------------------------------------------
+
+test("relocation/to-replicated-storage", function()
+	local Loader, node = loader(true)
+	local box = folder("Server", H.services.ServerScriptService)
+	local shared = folder("Shared", box, { RelocateToReplicatedStorage = true, Config = 7 })
+	local a = module("A", shared)
+	local hidden = module("Hidden", shared, { RelocateToServerScriptService = true })
+	H.instance("Folder", "Asset", a)
+	Loader.ChangeSettings({ FOLDER_SEARCH_DEPTH = 5 })
+	Loader.Start(box)
+	local moved = H.services.ReplicatedStorage.RELOCATED_MODULES
+	eq(a:IsDescendantOf(moved), true)
+	eq(a.Parent.Name, "Shared")
+	eq(a.Parent:GetAttribute("Config"), 7)
+	eq(hidden:IsDescendantOf(H.services.ServerScriptService), true)
+	eq(hidden:GetAttribute("ServerOnly"), true)
+	local pointer = shared:FindFirstChild("A")
+	eq(pointer ~= a and pointer:GetAttribute("_RelocatedService"), "ReplicatedStorage")
+	eq(H.require(pointer), H.require(a))
+	eq(words(take()), words("A Hidden A:Init Hidden:Init A:Start Hidden:Start"))
+	local manifest = json.decode("json", node:GetAttribute("_RelocationManifest"))
+	eq(#manifest, 1)
+	eq(manifest[1].DescendantCount, 1)
+
+	-- a client rebuilds the path
+	shared:Destroy()
+	box:Destroy()
+	local _, clientNode = loader(false)
+	clientNode:SetAttribute("_RelocationManifest", node:GetAttribute("_RelocationManifest"))
+	clientNode:SetAttribute("RelocationComplete", true)
+	task.wait()
+	local rebuilt = H.services.ServerScriptService:FindFirstChild("Server"):FindFirstChild("Shared"):FindFirstChild("A")
+	eq(H.require(rebuilt), H.require(a))
+	H.services.ServerScriptService:FindFirstChild("Server"):Destroy()
+end)
+
+test("relocation/to-server-script-service", function()
+	local Loader = loader(true)
+	local box = folder("Box")
+	local secret = module("Secret", box, { RelocateToServerScriptService = true })
+	Loader.Start(box)
+	eq(secret.Parent, H.services.ServerScriptService.RELOCATED_MODULES)
+	local pointer = box.Secret
+	eq(pointer:GetAttribute("_RelocatedService"), "ServerScriptService")
+	eq(H.require(pointer), H.require(secret))
+	take()
+end)
+
+known("bug/relocation-with-dots-in-names", "upstream bug (fixed in 4.0.1): paths are joined with dots", function()
+	local Loader, node = loader(true)
+	local box = folder("Server", H.services.ServerScriptService)
+	local version = folder("pkg@1.2.0", box, { RelocateToReplicatedStorage = true })
+	local a = module("A.B", version)
+	Loader.ChangeSettings({ FOLDER_SEARCH_DEPTH = 5 })
+	Loader.Start(box)
+	take()
+	eq(H.require(version["A.B"]), H.require(a))
+	local manifest = node:GetAttribute("_RelocationManifest")
+	box:Destroy()
+	local client, clientNode = loader(false)
+	clientNode:SetAttribute("_RelocationManifest", manifest)
+	clientNode:SetAttribute("RelocationComplete", true)
+	task.wait()
+	local rebuilt = H.services.ServerScriptService:FindFirstChild("Server"):FindFirstChild("pkg@1.2.0"):FindFirstChild("A.B")
+	eq(H.require(rebuilt), H.require(a))
+	eq(client._internalsForTest.resolveRelocationTarget(rebuilt), a)
+	H.services.ServerScriptService:FindFirstChild("Server"):Destroy()
+end)
+
+H.finish("test/tests.json")

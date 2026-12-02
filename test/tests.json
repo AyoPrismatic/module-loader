@@ -1,0 +1,18 @@
+{
+	"passed": 10,
+	"failed": 0,
+	"known_failures": 1,
+	"tests": [
+		{"id": "start/priorities-and-lifecycle", "status": "pass"},
+		{"id": "start/filters", "status": "pass"},
+		{"id": "start/search-depth-and-custom", "status": "pass"},
+		{"id": "start/errors-and-yields", "status": "pass"},
+		{"id": "tags/modules-and-folders", "status": "pass"},
+		{"id": "duplicates/same-table-runs-once", "status": "pass"},
+		{"id": "client/waits-for-the-server-and-persistent", "status": "pass"},
+		{"id": "client-loaded-state", "status": "pass"},
+		{"id": "relocation/to-replicated-storage", "status": "pass"},
+		{"id": "relocation/to-server-script-service", "status": "pass"},
+		{"id": "bug/relocation-with-dots-in-names", "status": "known_failure", "note": "upstream bug (fixed in 4.0.1): paths are joined with dots"}
+	]
+}
