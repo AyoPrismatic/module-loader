@@ -818,7 +818,7 @@ local function tryRelocateModule(
 			`Relocated module '{module:GetFullName()}' collides with an existing same-named child of mirror folder '{mirroredParent:GetFullName()}'; it gets a folder of its own there, so its relative requires may fail. Rename one of the colliding instances.`
 		)
 		mirroredParent = createCollisionFolder(mirroredParent, module.Name)
-		relocatedPath = getDottedPathFromService(mirroredParent, destination :: Folder) .. "/" .. getDottedPathToContainer(module, module.Parent :: Instance)
+		relocatedPath = `{getDottedPathFromService(mirroredParent, destination :: Folder)}/{encodeSegment(module.Name)}`
 	end
 
 	local pointer = relocatedTemplate:Clone()
