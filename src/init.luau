@@ -600,6 +600,21 @@ local function getOrCreateMirroredParent(rootFolder: Folder, ancestors: { Instan
 end
 
 --[[
+	Returns a folder in <code>parent</code> that no child is named after yet, for a module that would
+	collide with another one. Pointers resolve by name.
+]]
+local function createCollisionFolder(parent: Instance, name: string): Folder
+	local n = 2
+	while parent:FindFirstChild(`{name}#{n}`) do
+		n += 1
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = `{name}#{n}`
+	folder.Parent = parent
+	return folder
+end
+
+--[[
 	Follows relocation-pointer attributes (non-yielding) to the real module. Returns the module
 	itself when it isn't a pointer or when the target hasn't replicated/resolved yet.
 ]]
@@ -782,11 +797,13 @@ local function tryRelocateModule(
 	local mirroredParent = getOrCreateMirroredParent(destination :: Folder, ancestors)
 
 	if mirroredParent:FindFirstChild(module.Name) then
-		-- Pointer paths resolve by name, so one of the colliding modules' pointers will
-		-- return the wrong instance.
+		-- Pointer paths resolve by name. Relative requires of this module can't work, its siblings are the
+		-- ones of the other module.
 		newWarn(
-			`Relocated module '{module:GetFullName()}' collides with an existing same-named child of mirror folder '{mirroredParent:GetFullName()}'; require paths may resolve to the wrong module. Rename one of the colliding instances.`
+			`Relocated module '{module:GetFullName()}' collides with an existing same-named child of mirror folder '{mirroredParent:GetFullName()}'; it gets a folder of its own there, so its relative requires may fail. Rename one of the colliding instances.`
 		)
+		mirroredParent = createCollisionFolder(mirroredParent, module.Name)
+		relocatedPath = getDottedPathFromService(mirroredParent, destination :: Folder) .. "/" .. getDottedPathToContainer(module, module.Parent :: Instance)
 	end
 
 	local pointer = relocatedTemplate:Clone()
@@ -899,7 +916,7 @@ local function loadModule(module: ModuleScript)
 		end
 		if module:IsDescendantOf(ServerScriptService) then
 			-- Already relocated by this loader (double discovery through overlapping routes).
-			if module.Parent == RELOCATED_MODULES then
+			if module:IsDescendantOf(RELOCATED_MODULES) then
 				return
 			end
 			-- A module under a RelocateToReplicatedStorage folder uses RelocateToServerScriptService
@@ -915,20 +932,18 @@ local function loadModule(module: ModuleScript)
 		end
 		local relocatedTemplate = script:FindFirstChild("RelocatedTemplate")
 		assert(relocatedTemplate, "ModuleLoader missing RelocatedTemplate child")
+		local relocatedParent: Instance = RELOCATED_MODULES
 		if RELOCATED_MODULES:FindFirstChild(module.Name) then
-			-- The destination is flat and pointers resolve by name, so one of the colliding
-			-- modules' pointers will return the wrong module.
-			newWarn(
-				`Relocating module '{module.Name}' into ServerScriptService.RELOCATED_MODULES beside an existing same-named child; pointers may resolve to the wrong module. Rename one of the colliding modules.`
-			)
+			-- The destination is flat and pointers resolve by name.
+			relocatedParent = createCollisionFolder(RELOCATED_MODULES, module.Name)
 		end
 		local clone = relocatedTemplate:Clone()
 		clone.Name = module.Name
 		clone:SetAttribute("ServerOnly", true)
 		clone:SetAttribute("_RelocatedService", "ServerScriptService")
-		clone:SetAttribute("_RelocatedPath", module.Name)
 		clone.Parent = module.Parent
-		module.Parent = RELOCATED_MODULES
+		module.Parent = relocatedParent
+		clone:SetAttribute("_RelocatedPath", getDottedPathFromService(module, RELOCATED_MODULES))
 	end
 
 	if module:GetAttribute("Parallel") then

@@ -316,7 +316,7 @@ test("bug/results-that-throw", function()
 	table.clear(H.scheduler.warnings)
 end)
 
-known("bug/relocated-modules-with-the-same-path", "both resolve to the first", function()
+test("bug/relocated-modules-with-the-same-path", function()
 	local Loader, node = loader(true)
 	local boxes, modules = {}, {}
 	for i = 1, 2 do
@@ -345,7 +345,7 @@ known("bug/relocated-modules-with-the-same-path", "both resolve to the first", f
 	end
 end)
 
-known("bug/hidden-modules-with-the-same-name", "both resolve to the first", function()
+test("bug/hidden-modules-with-the-same-name", function()
 	local Loader = loader(true)
 	local box = folder("Box")
 	local one, two = folder("One", box), folder("Two", box)

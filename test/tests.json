@@ -1,7 +1,7 @@
 {
-	"passed": 15,
+	"passed": 17,
 	"failed": 0,
-	"known_failures": 6,
+	"known_failures": 4,
 	"tests": [
 		{"id": "start/priorities-and-lifecycle", "status": "pass"},
 		{"id": "start/filters", "status": "pass"},
@@ -16,8 +16,8 @@
 		{"id": "bug/relocation-with-dots-in-names", "status": "pass"},
 		{"id": "bug/overlapping-containers", "status": "pass"},
 		{"id": "bug/results-that-throw", "status": "pass"},
-		{"id": "bug/relocated-modules-with-the-same-path", "status": "known_failure", "note": "both resolve to the first"},
-		{"id": "bug/hidden-modules-with-the-same-name", "status": "known_failure", "note": "both resolve to the first"},
+		{"id": "bug/relocated-modules-with-the-same-path", "status": "pass"},
+		{"id": "bug/hidden-modules-with-the-same-name", "status": "pass"},
 		{"id": "bug/relocation-with-slashes-in-names", "status": "known_failure", "note": "split into two"},
 		{"id": "bug/manifest-updates", "status": "known_failure", "note": "old attributes and pointers stay"},
 		{"id": "bug/waiting-for-a-player-who-left", "status": "known_failure", "note": "for good"},
