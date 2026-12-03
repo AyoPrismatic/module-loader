@@ -1724,8 +1724,11 @@ end
 	Returns true if loaded or returns false if player left.
 ]]
 local function waitForLoadedClient(player: Player): boolean
-	if not player:GetAttribute("_ModulesLoaded") then
-		return waitForEither(player:GetAttributeChangedSignal("_ModulesLoaded"), player:GetPropertyChangedSignal("Parent"))
+	while not player:GetAttribute("_ModulesLoaded") do
+		if not player.Parent then
+			return false
+		end
+		waitForEither(player:GetAttributeChangedSignal("_ModulesLoaded"), player:GetPropertyChangedSignal("Parent"))
 	end
 	return true
 end

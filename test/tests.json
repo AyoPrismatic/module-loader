@@ -1,7 +1,7 @@
 {
-	"passed": 19,
+	"passed": 20,
 	"failed": 0,
-	"known_failures": 2,
+	"known_failures": 1,
 	"tests": [
 		{"id": "start/priorities-and-lifecycle", "status": "pass"},
 		{"id": "start/filters", "status": "pass"},
@@ -20,7 +20,7 @@
 		{"id": "bug/hidden-modules-with-the-same-name", "status": "pass"},
 		{"id": "bug/relocation-with-slashes-in-names", "status": "pass"},
 		{"id": "bug/manifest-updates", "status": "pass"},
-		{"id": "bug/waiting-for-a-player-who-left", "status": "known_failure", "note": "for good"},
+		{"id": "bug/waiting-for-a-player-who-left", "status": "pass"},
 		{"id": "bug/priorities-that-are-no-numbers", "status": "pass"},
 		{"id": "bug/old-server-loaded-state", "status": "known_failure", "note": "kept from the place file"},
 		{"id": "discovery/order-and-depth", "status": "pass"}

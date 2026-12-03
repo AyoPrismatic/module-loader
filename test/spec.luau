@@ -402,7 +402,7 @@ test("bug/manifest-updates", function()
 	box:Destroy()
 end)
 
-known("bug/waiting-for-a-player-who-left", "for good", function()
+test("bug/waiting-for-a-player-who-left", function()
 	local Loader = loader(true)
 	local player = H.player("Gone")
 	local results = {}

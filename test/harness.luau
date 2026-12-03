@@ -403,6 +403,10 @@ local function setParent(self, parent)
 	for _, descendant in self:GetDescendants() do
 		emit(descendant, "AncestryChanged", self, parent)
 	end
+	local signal = d.propSignals and d.propSignals.Parent
+	if signal then
+		H.fire(signal)
+	end
 end
 
 function meta.__newindex(self, key, value)
