@@ -1353,8 +1353,9 @@ end
 	ServerScriptServicePath. Child modules that moved with a relocated parent have no manifest entry
 	at all (accessed through the parent's return table by convention).
 ]]
+local builtPointers: { [string]: ModuleScript } = {}
 local function rebuildServerScriptServiceHierarchy(manifest: { any })
-	if not RunService:IsClient() or #manifest == 0 then
+	if not RunService:IsClient() or (#manifest == 0 and next(builtPointers) == nil) then
 		return
 	end
 	local relocatedTemplate = script:FindFirstChild("RelocatedTemplate")
@@ -1392,7 +1393,18 @@ local function rebuildServerScriptServiceHierarchy(manifest: { any })
 				continue
 			end
 			if existing:GetAttribute("_RelocatedPath") == entry.RelocatedPath then
+				for name in existing:GetAttributes() do
+					if name ~= "_RelocatedPath" and name ~= "_RelocatedService" then
+						existing:SetAttribute(name, if typeof(entry.Attributes) == "table" then entry.Attributes[name] else nil)
+					end
+				end
+				if typeof(entry.Attributes) == "table" then
+					for name, value in entry.Attributes do
+						existing:SetAttribute(name, value)
+					end
+				end
 				builtThisPass[originalPath] = true
+				builtPointers[originalPath] = existing :: ModuleScript
 				continue
 			end
 			-- Stale pointer from an outdated baked manifest. Re-clone instead of re-stamping
@@ -1413,6 +1425,14 @@ local function rebuildServerScriptServiceHierarchy(manifest: { any })
 		end
 		pointer.Parent = parent
 		builtThisPass[originalPath] = true
+		builtPointers[originalPath] = pointer :: any
+	end
+
+	for originalPath, pointer in builtPointers do
+		if not builtThisPass[originalPath] then
+			builtPointers[originalPath] = nil
+			pointer:Destroy()
+		end
 	end
 end
 
@@ -1439,7 +1459,7 @@ local function clientRelocationBootstrap()
 		end)
 		if not ok or typeof(decoded) ~= "table" then
 			newWarn(`Failed to decode relocation manifest; relocated ServerScriptService require paths cannot be rebuilt!\n`, decoded)
-			relocationManifest = {}
+			relocationManifest = relocationManifest or {}
 			return true
 		end
 		relocationManifest = decoded

@@ -1,7 +1,7 @@
 {
-	"passed": 18,
+	"passed": 19,
 	"failed": 0,
-	"known_failures": 3,
+	"known_failures": 2,
 	"tests": [
 		{"id": "start/priorities-and-lifecycle", "status": "pass"},
 		{"id": "start/filters", "status": "pass"},
@@ -19,7 +19,7 @@
 		{"id": "bug/relocated-modules-with-the-same-path", "status": "pass"},
 		{"id": "bug/hidden-modules-with-the-same-name", "status": "pass"},
 		{"id": "bug/relocation-with-slashes-in-names", "status": "pass"},
-		{"id": "bug/manifest-updates", "status": "known_failure", "note": "old attributes and pointers stay"},
+		{"id": "bug/manifest-updates", "status": "pass"},
 		{"id": "bug/waiting-for-a-player-who-left", "status": "known_failure", "note": "for good"},
 		{"id": "bug/priorities-that-are-no-numbers", "status": "pass"},
 		{"id": "bug/old-server-loaded-state", "status": "known_failure", "note": "kept from the place file"},

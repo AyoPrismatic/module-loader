@@ -379,7 +379,7 @@ test("bug/relocation-with-slashes-in-names", function()
 	H.services.ServerScriptService:FindFirstChild("Server"):Destroy()
 end)
 
-known("bug/manifest-updates", "old attributes and pointers stay", function()
+test("bug/manifest-updates", function()
 	local _, node = loader(false)
 	local function apply(text)
 		node:SetAttribute("_RelocationManifest", text)
