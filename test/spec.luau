@@ -281,4 +281,191 @@ test("bug/relocation-with-dots-in-names", function()
 	H.services.ServerScriptService:FindFirstChild("Server"):Destroy()
 end)
 
+-- From the GPT 6.2 Sol review ------------------------------------------------------------------------
+
+known("bug/overlapping-containers", "loaded twice", function()
+	local Loader = loader(true)
+	local outer = folder("Outer")
+	local inner = folder("Inner", outer)
+	module("Once", inner)
+	Loader.ChangeSettings({ FOLDER_SEARCH_DEPTH = 2 })
+	Loader.Start(outer, inner)
+	eq(take(), "Once Once:Init Once:Start")
+end)
+
+known("bug/results-that-throw", "the loader waits for good", function()
+	local Loader = loader(true)
+	local box = folder("Box")
+	H.module("Proxy", box, function()
+		task.wait(0.1)
+		return setmetatable({}, {
+			__index = function(_, key)
+				error(`no {key}`)
+			end,
+		})
+	end):SetAttribute("LoaderPriority", 1)
+	module("Fine", box)
+	local done = false
+	task.spawn(function()
+		Loader.Start(box)
+		done = true
+	end)
+	task.wait(1)
+	eq(done, true)
+	eq(take(), "Fine Fine:Init Fine:Start")
+	table.clear(H.scheduler.warnings)
+end)
+
+known("bug/relocated-modules-with-the-same-path", "both resolve to the first", function()
+	local Loader, node = loader(true)
+	local boxes, modules = {}, {}
+	for i = 1, 2 do
+		boxes[i] = folder(`Box{i}`, H.services.ServerScriptService)
+		modules[i] = module("Same", boxes[i], { RelocateToReplicatedStorage = true }, { id = i })
+	end
+	Loader.Start(table.unpack(boxes))
+	take()
+	for i = 1, 2 do
+		eq(modules[i]:IsDescendantOf(H.services.ReplicatedStorage), true)
+		eq(H.require(boxes[i].Same).id, i)
+	end
+	table.clear(H.scheduler.warnings)
+	local manifest = node:GetAttribute("_RelocationManifest")
+	for i = 1, 2 do
+		boxes[i]:Destroy()
+	end
+	local _, clientNode = loader(false)
+	clientNode:SetAttribute("_RelocationManifest", manifest)
+	clientNode:SetAttribute("RelocationComplete", true)
+	task.wait()
+	for i = 1, 2 do
+		local box = H.services.ServerScriptService:FindFirstChild(`Box{i}`)
+		eq(H.require(box.Same).id, i)
+		box:Destroy()
+	end
+end)
+
+known("bug/hidden-modules-with-the-same-name", "both resolve to the first", function()
+	local Loader = loader(true)
+	local box = folder("Box")
+	local one, two = folder("One", box), folder("Two", box)
+	module("Same", one, { RelocateToServerScriptService = true }, { id = 1 })
+	module("Same", two, { RelocateToServerScriptService = true }, { id = 2 })
+	Loader.ChangeSettings({ FOLDER_SEARCH_DEPTH = 2 })
+	Loader.Start(box)
+	take()
+	table.clear(H.scheduler.warnings)
+	eq(H.require(one.Same).id, 1)
+	eq(H.require(two.Same).id, 2)
+end)
+
+known("bug/relocation-with-slashes-in-names", "split into two", function()
+	local Loader, node = loader(true)
+	local box = folder("Server", H.services.ServerScriptService)
+	local sub = folder("A/B 100%", box, { RelocateToReplicatedStorage = true })
+	local a = module("M", sub)
+	Loader.ChangeSettings({ FOLDER_SEARCH_DEPTH = 5 })
+	Loader.Start(box)
+	take()
+	eq(H.require(sub.M), H.require(a))
+	local manifest = node:GetAttribute("_RelocationManifest")
+	box:Destroy()
+	local client, clientNode = loader(false)
+	clientNode:SetAttribute("_RelocationManifest", manifest)
+	clientNode:SetAttribute("RelocationComplete", true)
+	task.wait()
+	local rebuilt = H.services.ServerScriptService:FindFirstChild("Server"):FindFirstChild("A/B 100%"):FindFirstChild("M")
+	eq(client._internalsForTest.resolveRelocationTarget(rebuilt), a)
+	H.services.ServerScriptService:FindFirstChild("Server"):Destroy()
+end)
+
+known("bug/manifest-updates", "old attributes and pointers stay", function()
+	local _, node = loader(false)
+	local function apply(text)
+		node:SetAttribute("_RelocationManifest", text)
+		task.wait()
+	end
+	local function entry(path, priority)
+		return `\{"RelocatedPath":"{path}","ServerScriptServicePath":"Box/{path}","Attributes":\{"LoaderPriority":{priority}}}`
+	end
+	apply(`[{entry("A", 1)},{entry("B", 1)}]`)
+	local box = H.services.ServerScriptService:FindFirstChild("Box")
+	eq(box.A:GetAttribute("LoaderPriority"), 1)
+	apply(`[{entry("A", 9)}]`)
+	eq(box.A:GetAttribute("LoaderPriority"), 9)
+	eq(box:FindFirstChild("B"), nil)
+	apply("not json")
+	eq(box:FindFirstChild("A") ~= nil, true)
+	table.clear(H.scheduler.warnings)
+	apply("[]")
+	eq(box:FindFirstChild("A"), nil)
+	box:Destroy()
+end)
+
+known("bug/waiting-for-a-player-who-left", "for good", function()
+	local Loader = loader(true)
+	local player = H.player("Gone")
+	local results = {}
+	task.spawn(function()
+		table.insert(results, Loader.WaitForLoadedClient(player))
+	end)
+	player:SetAttribute("_ModulesLoaded", false)
+	task.wait()
+	eq(#results, 0)
+	player.Parent = nil
+	task.wait()
+	task.spawn(function()
+		table.insert(results, Loader.WaitForLoadedClient(player))
+	end)
+	task.wait()
+	deepEq(results, { false, false })
+end)
+
+known("bug/priorities-that-are-no-numbers", "stop the loader", function()
+	local Loader = loader(true)
+	local box = folder("Box")
+	module("Text", box, { LoaderPriority = "5" })
+	module("High", box, { LoaderPriority = 1 })
+	Loader.Start(box)
+	eq(string.sub(take(), 1, 9), "High Text")
+	eq(#H.scheduler.warnings, 1)
+	table.clear(H.scheduler.warnings)
+end)
+
+known("bug/old-server-loaded-state", "kept from the place file", function()
+	local Loader = loader(true, { ServerLoaded = true, ServerLoadedTimestamp = 5 })
+	eq(Loader.IsServerLoaded(), false)
+end)
+
+test("discovery/order-and-depth", function()
+	local Loader = loader(true)
+	local box, expected = folder("Box"), {}
+	local function fill(parent, depth)
+		for i = 1, 3 do
+			local m = module(`{parent.Name}.{i}`, parent)
+			if depth <= 3 then
+				table.insert(expected, m)
+			end
+			local sub = folder(`{parent.Name}{i}`, parent)
+			if depth < 4 then
+				fill(sub, depth + 1)
+			end
+		end
+	end
+	fill(box, 1)
+	for depth = 1, 3 do
+		local found = Loader._internalsForTest.findAllFromClass("ModuleScript", box, depth)
+		local want = {}
+		for _, object in box:GetDescendants() do
+			if object:IsA("ModuleScript") and Loader._internalsForTest.getDepthInHierarchy(object, box) <= depth then
+				table.insert(want, object)
+			end
+		end
+		deepEq(#found, #want)
+		for i, object in want do
+			eq(found[i], object)
+		end
+	end
+end)
+
 H.finish("test/tests.json")
