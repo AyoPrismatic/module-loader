@@ -359,7 +359,7 @@ test("bug/hidden-modules-with-the-same-name", function()
 	eq(H.require(two.Same).id, 2)
 end)
 
-known("bug/relocation-with-slashes-in-names", "split into two", function()
+test("bug/relocation-with-slashes-in-names", function()
 	local Loader, node = loader(true)
 	local box = folder("Server", H.services.ServerScriptService)
 	local sub = folder("A/B 100%", box, { RelocateToReplicatedStorage = true })

@@ -42,7 +42,8 @@ local service = SERVICE_BY_NAME[relocatedService]
 local current: Instance? = service:WaitForChild("RELOCATED_MODULES", WAIT_PER_SEGMENT)
 assert(current, `{relocatedService} missing 'RELOCATED_MODULES' folder for pointer '{script:GetFullName()}'`)
 
-for segment in string.gmatch(relocatedPath, "[^/]+") do
+for _, encoded in string.split(relocatedPath, "/") do
+	local segment = string.gsub(encoded, "%%2[F5]", { ["%2F"] = "/", ["%25"] = "%" })
 	current = (current :: Instance):WaitForChild(segment, WAIT_PER_SEGMENT)
 	assert(current, `Relocated pointer '{script:GetFullName()}' could not resolve segment '{segment}' of path '{relocatedPath}'`)
 end

@@ -493,14 +493,27 @@ end
 -- RELOCATION HELPERS --
 -----------------------------
 
+-- Names can contain the separator. RelocatedTemplate decodes the same way.
+local function encodeSegment(name: string): string
+	return (string.gsub(name, "[/%%]", { ["/"] = "%2F", ["%"] = "%25" }))
+end
+
+local function splitPath(path: string): { string }
+	local segments = string.split(path, "/")
+	for i, segment in segments do
+		segments[i] = string.gsub(segment, "%%2[F5]", { ["%2F"] = "/", ["%25"] = "%" })
+	end
+	return segments
+end
+
 --[[
 	Returns the slash-separated path from <code>module</code> up to (but excluding) <code>container</code>.
 ]]
 local function getDottedPathToContainer(module: Instance, container: Instance): string
-	local segments = { module.Name }
+	local segments = { encodeSegment(module.Name) }
 	local current: Instance? = module.Parent
 	while current and current ~= container do
-		table.insert(segments, 1, current.Name)
+		table.insert(segments, 1, encodeSegment(current.Name))
 		current = current.Parent
 	end
 	return table.concat(segments, "/")
@@ -513,10 +526,10 @@ end
 	service so the client can rebuild the full original hierarchy under its own local ServerScriptService.
 ]]
 local function getDottedPathFromService(instance: Instance, service: Instance): string?
-	local segments = { instance.Name }
+	local segments = { encodeSegment(instance.Name) }
 	local current: Instance? = instance.Parent
 	while current and current ~= service do
-		table.insert(segments, 1, current.Name)
+		table.insert(segments, 1, encodeSegment(current.Name))
 		current = current.Parent
 	end
 	if current ~= service then
@@ -632,7 +645,7 @@ local function resolveRelocationTarget(module: ModuleScript, depth: number?): Mo
 		return module
 	end
 	local current: Instance? = service:FindFirstChild("RELOCATED_MODULES")
-	for segment in string.gmatch(path, "[^/]+") do
+	for _, segment in splitPath(path) do
 		if not current then
 			return module
 		end
@@ -1365,7 +1378,7 @@ local function rebuildServerScriptServiceHierarchy(manifest: { any })
 			continue
 		end
 
-		local segments: { string } = string.split(originalPath, "/")
+		local segments = splitPath(originalPath)
 		local leafName = table.remove(segments) :: string
 
 		local parent = getOrCreateClientFolderPath(ServerScriptService, segments)
@@ -1533,7 +1546,7 @@ local function waitForRelocatedTree()
 			continue
 		end
 		local current: Instance? = root
-		for segment in string.gmatch(entry.RelocatedPath, "[^/]+") do
+		for _, segment in splitPath(entry.RelocatedPath) do
 			local budget = deadline - os.clock()
 			if budget > 0 then
 				current = (current :: Instance):WaitForChild(segment, budget)
