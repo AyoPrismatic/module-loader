@@ -432,7 +432,7 @@ test("bug/priorities-that-are-no-numbers", function()
 	table.clear(H.scheduler.warnings)
 end)
 
-known("bug/old-server-loaded-state", "kept from the place file", function()
+test("bug/old-server-loaded-state", function()
 	local Loader = loader(true, { ServerLoaded = true, ServerLoadedTimestamp = 5 })
 	eq(Loader.IsServerLoaded(), false)
 end)

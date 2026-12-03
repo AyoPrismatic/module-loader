@@ -227,6 +227,8 @@ if isServer then
 	-- state would make clients skip the gate before the real pre-pass runs.
 	script:SetAttribute("RelocationComplete", nil)
 	script:SetAttribute("_RelocationManifest", nil)
+	script:SetAttribute("ServerLoaded", nil)
+	script:SetAttribute("ServerLoadedTimestamp", nil)
 end
 -- Lazily created on the server only when the first RelocateToReplicatedStorage target is
 -- encountered, so games that don't use the feature never pay for the folder (and clients see an
