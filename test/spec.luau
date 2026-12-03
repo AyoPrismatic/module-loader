@@ -293,7 +293,7 @@ test("bug/overlapping-containers", function()
 	eq(take(), "Once Once:Init Once:Start")
 end)
 
-known("bug/results-that-throw", "the loader waits for good", function()
+test("bug/results-that-throw", function()
 	local Loader = loader(true)
 	local box = folder("Box")
 	H.module("Proxy", box, function()

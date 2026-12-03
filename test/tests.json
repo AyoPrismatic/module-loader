@@ -1,7 +1,7 @@
 {
-	"passed": 14,
+	"passed": 15,
 	"failed": 0,
-	"known_failures": 7,
+	"known_failures": 6,
 	"tests": [
 		{"id": "start/priorities-and-lifecycle", "status": "pass"},
 		{"id": "start/filters", "status": "pass"},
@@ -15,7 +15,7 @@
 		{"id": "relocation/to-server-script-service", "status": "pass"},
 		{"id": "bug/relocation-with-dots-in-names", "status": "pass"},
 		{"id": "bug/overlapping-containers", "status": "pass"},
-		{"id": "bug/results-that-throw", "status": "known_failure", "note": "the loader waits for good"},
+		{"id": "bug/results-that-throw", "status": "pass"},
 		{"id": "bug/relocated-modules-with-the-same-path", "status": "known_failure", "note": "both resolve to the first"},
 		{"id": "bug/hidden-modules-with-the-same-name", "status": "known_failure", "note": "both resolve to the first"},
 		{"id": "bug/relocation-with-slashes-in-names", "status": "known_failure", "note": "split into two"},

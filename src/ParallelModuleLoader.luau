@@ -35,13 +35,16 @@ local function onInitModule(script: BaseScript)
 	end
 	-- Non-table results have no lifecycle; indexing .Init on them would error and leave
 	-- the loader's Initialized wait hanging forever.
-	if type(requiredModule) ~= "table" or not requiredModule.Init then
+	if type(requiredModule) ~= "table" then
 		script:SetAttribute("Initialized", true)
 		return
 	end
 
+	-- the lookup can throw too
 	local success, result = pcall(function()
-		requiredModule:Init()
+		if requiredModule.Init then
+			requiredModule:Init()
+		end
 	end)
 
 	if not success then
@@ -65,13 +68,15 @@ local function onStartModule(script: BaseScript)
 		return
 	end
 	-- See onInitModule: non-table results have no lifecycle.
-	if type(requiredModule) ~= "table" or not requiredModule.Start then
+	if type(requiredModule) ~= "table" then
 		script:SetAttribute("Started", true)
 		return
 	end
 
 	local success, result = pcall(function()
-		requiredModule:Start()
+		if requiredModule.Start then
+			requiredModule:Start()
+		end
 	end)
 
 	if not success then

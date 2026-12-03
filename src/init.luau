@@ -1009,13 +1009,10 @@ local function loadModule(module: ModuleScript)
 	local thread: thread = task.spawn(function()
 		debug.setmemorycategory(`Module::{module.Name}`)
 		local success, result = xpcall(function()
-			return require(module)
-		end, debug.traceback)
-		debug.resetmemorycategory()
-		if success then
+			local result = require(module) :: any
 			-- Duplicate loaded values (a pointer and its real target both discovered) register
 			-- once so Init/Start run once per result. Only tables dedup: primitives would collide
-			-- across unrelated modules, and indexing .Init on them would error outside the xpcall.
+			-- across unrelated modules.
 			local isTable = type(result) == "table"
 			local isDuplicate = isTable and seenResults[result] ~= nil
 			if not isDuplicate then
@@ -1031,9 +1028,16 @@ local function loadModule(module: ModuleScript)
 				tracker.Load[module] = result
 			end
 			executionSuccess = true
+			return nil
+		end, debug.traceback)
+		debug.resetmemorycategory()
+		if success then
 			-- Relocation runs after require to keep relative paths valid, and also for
 			-- duplicates so an SSS-marked module is hidden no matter which copy loaded first.
-			attemptRelocate(module)
+			success, result = xpcall(attemptRelocate, debug.traceback, module)
+			if not success then
+				newWarn(`Failed to relocate module '{module:GetFullName()}'\n{result}`)
+			end
 		else
 			errMsg = result
 		end
