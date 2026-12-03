@@ -412,10 +412,19 @@ local function findAllFromClass(class: string, searchIn: Instance, searchDepth: 
 	local foundObjects = {}
 
 	if searchDepth then
-		for _, object in pairs(searchIn:GetDescendants()) do
-			if object:IsA(class) and getDepthInHierarchy(object, searchIn) <= searchDepth then
-				table.insert(foundObjects, object)
+		-- in the order of GetDescendants()
+		local function visit(parent: Instance, depth: number)
+			for _, object in parent:GetChildren() do
+				if object:IsA(class) then
+					table.insert(foundObjects, object)
+				end
+				if depth < searchDepth then
+					visit(object, depth + 1)
+				end
 			end
+		end
+		if searchDepth >= 1 then
+			visit(searchIn, 1)
 		end
 	else
 		for _, object in pairs(searchIn:GetDescendants()) do
@@ -1245,12 +1254,18 @@ local function getModules(containers: { Instance }): { ModuleScript }
 		end)
 		totalModules = mergeArrays(totalModules, modules)
 	end
-	if SETTINGS.USE_COLLECTION_SERVICE and TAG ~= "" then
-		local found: { [ModuleScript]: true } = {}
-		for _, module in totalModules do
-			found[module] = true
-		end
 
+	-- containers can overlap
+	local found: { [ModuleScript]: true } = {}
+	totalModules = filter(totalModules, function(module)
+		if found[module] then
+			return false
+		end
+		found[module] = true
+		return true
+	end)
+
+	if SETTINGS.USE_COLLECTION_SERVICE and TAG ~= "" then
 		local function addTaggedModule(parent: Instance, module: ModuleScript)
 			if not keepModule(parent, module) then
 				return
@@ -1280,11 +1295,18 @@ local function getModules(containers: { Instance }): { ModuleScript }
 		end
 	end
 
-	table.sort(totalModules, function(a, b)
-		local aPriority = a:GetAttribute("LoaderPriority") or 0
-		local bPriority = b:GetAttribute("LoaderPriority") or 0
+	local priorities: { [ModuleScript]: number } = {}
+	for _, module in totalModules do
+		local priority: any = module:GetAttribute("LoaderPriority")
+		if priority ~= nil and (type(priority) ~= "number" or priority ~= priority) then
+			newWarn(`LoaderPriority of module '{module:GetFullName()}' is not a number; using 0.`)
+			priority = 0
+		end
+		priorities[module] = priority or 0
+	end
 
-		return aPriority > bPriority
+	table.sort(totalModules, function(a, b)
+		return priorities[a] > priorities[b]
 	end)
 	return totalModules
 end

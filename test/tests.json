@@ -1,7 +1,7 @@
 {
-	"passed": 12,
+	"passed": 14,
 	"failed": 0,
-	"known_failures": 9,
+	"known_failures": 7,
 	"tests": [
 		{"id": "start/priorities-and-lifecycle", "status": "pass"},
 		{"id": "start/filters", "status": "pass"},
@@ -14,14 +14,14 @@
 		{"id": "relocation/to-replicated-storage", "status": "pass"},
 		{"id": "relocation/to-server-script-service", "status": "pass"},
 		{"id": "bug/relocation-with-dots-in-names", "status": "pass"},
-		{"id": "bug/overlapping-containers", "status": "known_failure", "note": "loaded twice"},
+		{"id": "bug/overlapping-containers", "status": "pass"},
 		{"id": "bug/results-that-throw", "status": "known_failure", "note": "the loader waits for good"},
 		{"id": "bug/relocated-modules-with-the-same-path", "status": "known_failure", "note": "both resolve to the first"},
 		{"id": "bug/hidden-modules-with-the-same-name", "status": "known_failure", "note": "both resolve to the first"},
 		{"id": "bug/relocation-with-slashes-in-names", "status": "known_failure", "note": "split into two"},
 		{"id": "bug/manifest-updates", "status": "known_failure", "note": "old attributes and pointers stay"},
 		{"id": "bug/waiting-for-a-player-who-left", "status": "known_failure", "note": "for good"},
-		{"id": "bug/priorities-that-are-no-numbers", "status": "known_failure", "note": "stop the loader"},
+		{"id": "bug/priorities-that-are-no-numbers", "status": "pass"},
 		{"id": "bug/old-server-loaded-state", "status": "known_failure", "note": "kept from the place file"},
 		{"id": "discovery/order-and-depth", "status": "pass"}
 	]

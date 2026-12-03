@@ -283,7 +283,7 @@ end)
 
 -- From the GPT 6.2 Sol review ------------------------------------------------------------------------
 
-known("bug/overlapping-containers", "loaded twice", function()
+test("bug/overlapping-containers", function()
 	local Loader = loader(true)
 	local outer = folder("Outer")
 	local inner = folder("Inner", outer)
@@ -421,7 +421,7 @@ known("bug/waiting-for-a-player-who-left", "for good", function()
 	deepEq(results, { false, false })
 end)
 
-known("bug/priorities-that-are-no-numbers", "stop the loader", function()
+test("bug/priorities-that-are-no-numbers", function()
 	local Loader = loader(true)
 	local box = folder("Box")
 	module("Text", box, { LoaderPriority = "5" })
