@@ -1,5 +1,10 @@
 # Changelog
 
+## ayoprismatic/module-loader 1.0.1
+
+- Discovery across multiple containers avoids repeatedly copying the accumulated module list.
+  Predicate calls and module ordering are unchanged.
+
 ## ayoprismatic/module-loader 1.0.0
 
 Fork of `crusherfire/module-loader@3.0.4` (b427a3e). Same public API and attributes. Every fix has a test in
