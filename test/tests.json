@@ -1,5 +1,5 @@
 {
-	"passed": 21,
+	"passed": 25,
 	"failed": 0,
 	"known_failures": 0,
 	"tests": [
@@ -23,6 +23,10 @@
 		{"id": "bug/waiting-for-a-player-who-left", "status": "pass"},
 		{"id": "bug/priorities-that-are-no-numbers", "status": "pass"},
 		{"id": "bug/old-server-loaded-state", "status": "pass"},
-		{"id": "discovery/order-and-depth", "status": "pass"}
+		{"id": "discovery/order-and-depth", "status": "pass"},
+		{"id": "getModules/priorities-and-ties", "status": "pass"},
+		{"id": "getModules/duplicates-keep-the-first-position", "status": "pass"},
+		{"id": "getModules/stateful-custom-filter", "status": "pass"},
+		{"id": "getModules/repeated-container-and-same-name", "status": "pass"}
 	]
 }

@@ -468,4 +468,112 @@ test("discovery/order-and-depth", function()
 	end
 end)
 
+-- getModules order ----------------------------------------------------------------------------------
+
+local function names(list)
+	local out = {}
+	for i, m in list do
+		out[i] = m.Name
+	end
+	return table.concat(out, " ")
+end
+-- table.sort is not stable: the order of ties is what it makes of the discovery order, so the expected order is
+-- the discovery order, written out by the test, put through the same sort.
+local function sorted(discovered, rank)
+	local list = table.clone(discovered)
+	table.sort(list, function(a, b)
+		return (rank[a] or 0) > (rank[b] or 0)
+	end)
+	return list
+end
+
+test("getModules/priorities-and-ties", function()
+	local Loader = loader(true)
+	local one, two = folder("Ties1"), folder("Ties2")
+	local values = { 0, 1, -1.5, math.huge, 1, -math.huge, 0.5, "9", 0 / 0 }
+	local discovered, rank = {}, {}
+	for i = 1, 60 do
+		local value = values[i % 10] -- every tenth has none
+		local m = module(`T{i}`, if i <= 30 then one else two, { LoaderPriority = value })
+		rank[m] = if type(value) == "number" and value == value then value else 0
+		discovered[(i + 29) % 60 + 1] = m -- later containers come first
+	end
+	local want = sorted(discovered, rank)
+	eq(names(Loader._internalsForTest.getModules({ one, two })), names(want))
+	table.clear(H.scheduler.warnings)
+
+end)
+
+test("getModules/duplicates-keep-the-first-position", function()
+	local Loader = loader(true, { UseCollectionService = true, LoaderTag = "TAG2" })
+	local outer = folder("DupOuter")
+	local a = module("a", outer)
+	local inner = folder("DupInner", outer)
+	local b, c = module("b", inner), module("c", inner)
+	local outside = folder("DupOutside")
+	local d = module("d", outside)
+	local tagged = folder("DupTagged", outside)
+	local e = module("e", tagged)
+	for _, object in { b, d, tagged, e } do
+		object:AddTag("TAG2")
+	end
+	Loader.ChangeSettings({ FOLDER_SEARCH_DEPTH = 2 })
+	local get = Loader._internalsForTest.getModules
+	-- later containers come first; tagged modules follow all containers
+	eq(names(get({ outer, inner, outer })), names(sorted({ a, b, c, d, e }, {})))
+	eq(names(get({ inner, outer })), names(sorted({ a, b, c, d, e }, {})))
+	eq(names(get({ outer, inner })), names(sorted({ b, c, a, d, e }, {})))
+end)
+
+test("getModules/stateful-custom-filter", function()
+	local Loader = loader(true, { UseCollectionService = true, LoaderTag = "TAG3" })
+	local outer = folder("FilterOuter")
+	local a = module("a", outer)
+	local inner = folder("FilterInner", outer)
+	local b, c = module("b", inner), module("c", outer)
+	local t = module("t", folder("FilterOutside"))
+	local calls, asked_b = {}, false
+	Loader.ChangeSettings({ FOLDER_SEARCH_DEPTH = 2 })
+	-- installs the filter; nothing is tagged yet, so nothing asks it
+	Loader.StartCustom(function(container, m)
+		table.insert(calls, `{container.Name}/{m.Name}`)
+		if m == t then
+			a:SetAttribute("LoaderPriority", -1) -- priorities are read after all filtering
+		elseif m == b and not asked_b then
+			asked_b = true
+			return false
+		end
+		return true
+	end, folder("Empty"))
+	a:AddTag("TAG3")
+	t:AddTag("TAG3")
+
+	local found = Loader._internalsForTest.getModules({ outer, inner })
+	-- once per container that holds it, and again per tag, found or not
+	eq(table.concat(calls, " "), "FilterOuter/a FilterOuter/b FilterOuter/c FilterInner/b FilterOuter/a FilterOutside/t")
+	-- b is only accepted through inner, so it sits with inner's modules, which come first
+	eq(names(found), names(sorted({ b, a, c, t }, { [a] = -1 })))
+end)
+
+test("getModules/repeated-container-and-same-name", function()
+	local Loader = loader(true)
+	local left, right = folder("Left"), folder("Right")
+	local a, b = module("Same", left), module("Same", right)
+	local calls = {}
+	Loader.StartCustom(function(_, m)
+		table.insert(calls, m)
+		return #calls ~= 3
+	end, folder("Empty"))
+
+	local found = Loader._internalsForTest.getModules({ left, right, left })
+	eq(#calls, 3)
+	eq(calls[1], a)
+	eq(calls[2], b)
+	eq(calls[3], a)
+	-- Rejecting the second visit leaves a in the first batch, behind b.
+	eq(#found, 2)
+	eq(found[1], b)
+	eq(found[2], a)
+end)
+
 H.finish("test/tests.json")
