@@ -1280,24 +1280,25 @@ end
 	Gets all modules to be loaded in order.
 ]]
 local function getModules(containers: { Instance }): { ModuleScript }
-	local totalModules = {}
+	local batches = {}
 	for _, container in ipairs(containers) do
 		local modules = findAllFromClass("ModuleScript", container, SETTINGS.FOLDER_SEARCH_DEPTH)
-		modules = filter(modules, function(module)
+		table.insert(batches, filter(modules, function(module)
 			return keepModule(container, module)
-		end)
-		totalModules = mergeArrays(totalModules, modules)
+		end))
 	end
 
-	-- containers can overlap
+	-- later containers come first; containers can overlap, so a module keeps its first position
+	local totalModules = {}
 	local found: { [ModuleScript]: true } = {}
-	totalModules = filter(totalModules, function(module)
-		if found[module] then
-			return false
+	for i = #batches, 1, -1 do
+		for _, module in batches[i] do
+			if not found[module] then
+				found[module] = true
+				table.insert(totalModules, module)
+			end
 		end
-		found[module] = true
-		return true
-	end)
+	end
 
 	if SETTINGS.USE_COLLECTION_SERVICE and TAG ~= "" then
 		local function addTaggedModule(parent: Instance, module: ModuleScript)
