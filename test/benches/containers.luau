@@ -1,4 +1,5 @@
---!nocheck
+--!strict
+--!optimize 2
 -- BASE points to a copy of src. Time discovery only, alternating execution order.
 local setup = require("../setup")
 local H = setup.H

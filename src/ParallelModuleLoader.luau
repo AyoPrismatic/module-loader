@@ -1,4 +1,5 @@
 --!strict
+--!optimize 2
 --@author: crusherfire
 --@date: 5/8/24
 --[[@description:
@@ -6,11 +7,13 @@
 ]]
 -- Since this module will be copied & placed in separate actors, these variables won't be shared!
 local require = require
-local requiredModule
+type Lifecycle = {
+	Init: ((Lifecycle) -> ())?,
+	Start: ((Lifecycle) -> ())?,
+}
+local requiredModule: unknown
 local function onRequireModule(script: BaseScript, module: ModuleScript)
-	local success, result = pcall(function()
-		return require(module)
-	end)
+	local success, result = xpcall(require, debug.traceback, module)
 
 	if not success then
 		warn("Parallel module errored!\n", result)
@@ -41,11 +44,14 @@ local function onInitModule(script: BaseScript)
 	end
 
 	-- the lookup can throw too
-	local success, result = pcall(function()
-		if requiredModule.Init then
-			requiredModule:Init()
+	local module = requiredModule :: Lifecycle
+	local success, result = xpcall(function()
+		local callback = module.Init
+		if callback then
+			callback(module)
 		end
-	end)
+		return nil
+	end, debug.traceback)
 
 	if not success then
 		warn("Parallel module errored!\n", result)
@@ -73,11 +79,14 @@ local function onStartModule(script: BaseScript)
 		return
 	end
 
-	local success, result = pcall(function()
-		if requiredModule.Start then
-			requiredModule:Start()
+	local module = requiredModule :: Lifecycle
+	local success, result = xpcall(function()
+		local callback = module.Start
+		if callback then
+			callback(module)
 		end
-	end)
+		return nil
+	end, debug.traceback)
 
 	if not success then
 		warn("Parallel module errored!\n", result)

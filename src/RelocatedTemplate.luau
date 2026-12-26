@@ -1,4 +1,5 @@
 --!strict
+--!optimize 2
 --[[
 	Unified hierarchy-aware pointer left behind when a module is relocated.
 
@@ -42,8 +43,9 @@ local service = SERVICE_BY_NAME[relocatedService]
 local current: Instance? = service:WaitForChild("RELOCATED_MODULES", WAIT_PER_SEGMENT)
 assert(current, `{relocatedService} missing 'RELOCATED_MODULES' folder for pointer '{script:GetFullName()}'`)
 
+local DECODE_SEGMENT = { ["%2F"] = "/", ["%25"] = "%" }
 for _, encoded in string.split(relocatedPath, "/") do
-	local segment = string.gsub(encoded, "%%2[F5]", { ["%2F"] = "/", ["%25"] = "%" })
+	local segment = string.gsub(encoded, "%%2[F5]", DECODE_SEGMENT)
 	current = (current :: Instance):WaitForChild(segment, WAIT_PER_SEGMENT)
 	assert(current, `Relocated pointer '{script:GetFullName()}' could not resolve segment '{segment}' of path '{relocatedPath}'`)
 end

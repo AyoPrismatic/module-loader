@@ -1,11 +1,14 @@
---!nocheck
+--!strict
+--!optimize 2
 -- Module Loader spec. Run from the repo root: `lune run test/spec` (optional arg: id filter). There is no upstream
--- suite in the repository. Server and client copies run on fake instances, Actors are not covered.
+-- suite in the repository. The server, client and Actor message dispatch use fake instances.
 -- Results: test/tests.json.
 
+local fs = require("@lune/fs")
 local setup = require("./setup")
-local H, loader, json = setup.H, setup.loader, setup.json
-local test, known, eq, deepEq, throws = H.test, H.known, H.eq, H.deepEq, H.throws
+local H = require("./harness")
+local loader, json = setup.loader, setup.json
+local test, eq, deepEq, throws = H.test, H.eq, H.deepEq, H.throws
 local task = H.task
 
 local log = {}
@@ -15,7 +18,7 @@ local function take()
 	return copy
 end
 -- a module that logs its require, Init and Start
-local function module(name, parent, attributes, value)
+local function module(name: string, parent: H.FakeInstance, attributes: H.Properties?, value: unknown?)
 	local node = H.module(name, parent, function()
 		table.insert(log, name)
 		return if value ~= nil then value else {
@@ -32,7 +35,7 @@ local function module(name, parent, attributes, value)
 	end
 	return node
 end
-local function folder(name, parent, attributes)
+local function folder(name: string, parent: H.FakeInstance?, attributes: H.Properties?)
 	local node = H.instance("Folder", name, parent or H.services.ReplicatedStorage)
 	for key, v in attributes or {} do
 		node:SetAttribute(key, v)
@@ -178,6 +181,63 @@ test("duplicates/same-table-runs-once", function()
 	eq(take(), "Real Real:Init Real:Start")
 end)
 
+test("client/serial-start-before-player-scripts", function()
+	local Loader, node = loader(false, { RelocationComplete = true, _RelocationManifest = "[]" })
+	eq(H.services.Players.LocalPlayer:FindFirstChild("PlayerScripts"), nil)
+	local box = folder("Early")
+	module("Early", box)
+	Loader.Start(box)
+	eq(take(), "Early Early:Init Early:Start")
+	eq(node:GetAttribute("ClientLoaded"), true)
+end)
+
+-- Exercise the packaged scripts themselves. Only message dispatch is simulated here.
+for _, side in { "Server", "Client" } do
+	local xml = fs.readFile("rbxm/ActorFor" .. side .. ".rbxmx")
+	local source = assert(string.match(xml, '<ProtectedString name="Source"><!%[CDATA%[(.-)%]%]>'), "missing Actor source")
+	test("actor/" .. side, function()
+		local _, node = loader(side == "Server")
+		local actor = H.instance("Actor")
+		local callbacks: { [string]: (...any) -> () } = {}
+		H.data[actor].methods = {
+			BindToMessage = function(_, topic: string, callback: (...any) -> ())
+				callbacks[topic] = callback
+			end,
+		}
+		node.ParallelModuleLoader:Clone().Parent = actor
+		local worker = H.instance("BaseScript", "Worker", actor)
+		H.data[worker].moduleSource = source
+		H.require(worker)
+		eq(worker:GetAttribute("Loaded"), true)
+		callbacks.RequireModule(module("WorkerModule", actor))
+		callbacks.InitModule()
+		callbacks.StartModule()
+		for _, flag in { "Required", "Initialized", "Started" } do
+			eq(worker:GetAttribute(flag), true, flag)
+		end
+		eq(worker:GetAttribute("Errored"), nil)
+		eq(take(), "WorkerModule WorkerModule:Init WorkerModule:Start")
+	end)
+end
+
+test("actor/throwing-lifecycle-lookup", function()
+	local _, node = loader(true)
+	local parallel = H.require(node.ParallelModuleLoader)
+	local worker = H.instance("BaseScript")
+	local proxy = setmetatable({}, {
+		__index = function()
+			error("invalid method")
+		end,
+	})
+	parallel.onRequireModule(worker, module("Proxy", node, nil, proxy))
+	parallel.onInitModule(worker)
+	parallel.onStartModule(worker)
+	eq(worker:GetAttribute("Errored"), true)
+	eq(worker:GetAttribute("Initialized"), true)
+	eq(worker:GetAttribute("Started"), true)
+	eq(take(), "Proxy")
+end)
+
 test("client/waits-for-the-server-and-persistent", function()
 	local Loader, node = loader(false, { ClientWaitForServer = true, ClientWaitForPersistentLoaded = true })
 	local box = folder("Box")
@@ -246,6 +306,21 @@ test("relocation/to-replicated-storage", function()
 	local rebuilt = H.services.ServerScriptService:FindFirstChild("Server"):FindFirstChild("Shared"):FindFirstChild("A")
 	eq(H.require(rebuilt), H.require(a))
 	H.services.ServerScriptService:FindFirstChild("Server"):Destroy()
+end)
+
+test("relocation/nested-tags-use-outermost-folder", function()
+	local Loader, node = loader(true, { UseCollectionService = true, LoaderTag = "TAG_RELOCATE" })
+	local outer = folder("Outer", H.services.ServerScriptService, { RelocateToReplicatedStorage = true })
+	local inner = folder("Inner", outer)
+	module("Tagged", inner)
+	inner:AddTag("TAG_RELOCATE")
+	outer:AddTag("TAG_RELOCATE")
+	Loader.Start()
+	local manifest = json.decode("json", node:GetAttribute("_RelocationManifest"))
+	eq(#manifest, 1)
+	eq(manifest[1].RelocatedPath, "Outer/Inner/Tagged")
+	eq(take(), "Tagged Tagged:Init Tagged:Start")
+	outer:Destroy()
 end)
 
 test("relocation/to-server-script-service", function()
@@ -407,7 +482,7 @@ test("bug/waiting-for-a-player-who-left", function()
 	local player = H.player("Gone")
 	local results = {}
 	task.spawn(function()
-		table.insert(results, Loader.WaitForLoadedClient(player))
+		table.insert(results, (Loader.WaitForLoadedClient(player)))
 	end)
 	player:SetAttribute("_ModulesLoaded", false)
 	task.wait()
@@ -415,7 +490,7 @@ test("bug/waiting-for-a-player-who-left", function()
 	player.Parent = nil
 	task.wait()
 	task.spawn(function()
-		table.insert(results, Loader.WaitForLoadedClient(player))
+		table.insert(results, (Loader.WaitForLoadedClient(player)))
 	end)
 	task.wait()
 	deepEq(results, { false, false })
@@ -439,13 +514,10 @@ end)
 
 test("discovery/order-and-depth", function()
 	local Loader = loader(true)
-	local box, expected = folder("Box"), {}
-	local function fill(parent, depth)
+	local box = folder("Box")
+	local function fill(parent: H.FakeInstance, depth: number)
 		for i = 1, 3 do
-			local m = module(`{parent.Name}.{i}`, parent)
-			if depth <= 3 then
-				table.insert(expected, m)
-			end
+			module(`{parent.Name}.{i}`, parent)
 			local sub = folder(`{parent.Name}{i}`, parent)
 			if depth < 4 then
 				fill(sub, depth + 1)
@@ -470,7 +542,7 @@ end)
 
 -- getModules order ----------------------------------------------------------------------------------
 
-local function names(list)
+local function names(list: { H.FakeInstance })
 	local out = {}
 	for i, m in list do
 		out[i] = m.Name
@@ -479,7 +551,7 @@ local function names(list)
 end
 -- table.sort is not stable: the order of ties is what it makes of the discovery order, so the expected order is
 -- the discovery order, written out by the test, put through the same sort.
-local function sorted(discovered, rank)
+local function sorted(discovered: { H.FakeInstance }, rank: { [H.FakeInstance]: number })
 	local list = table.clone(discovered)
 	table.sort(list, function(a, b)
 		return (rank[a] or 0) > (rank[b] or 0)

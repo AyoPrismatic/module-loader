@@ -1,4 +1,5 @@
---!nocheck
+--!strict
+--!optimize 2
 -- Fake engine parts for the spec and the bench, and a function that loads a fresh loader.
 
 local H = require("./harness")
@@ -35,13 +36,14 @@ H.service("CollectionService", nil, {
 	end,
 })
 local json = require("@lune/serde")
-H.data[H.services.HttpService].methods.JSONEncode = function(_, value)
+local httpMethods = assert(H.data[H.services.HttpService].methods, "missing HTTP service fixture")
+httpMethods.JSONEncode = function(_, value)
 	return json.encode("json", value)
 end
-H.data[H.services.HttpService].methods.JSONDecode = function(_, text)
+httpMethods.JSONDecode = function(_, text)
 	return json.decode("json", text)
 end
-function H.methods:Clone()
+function H.methods.Clone(self: H.FakeInstance)
 	local d = H.data[self]
 	local copy = H.instance(d.class, d.props.Name)
 	for name, value in self:GetAttributes() do
@@ -57,10 +59,10 @@ function H.methods:Fire(...)
 	H.fire(self.Event, ...)
 end
 
-local loads = {}
+local loads: { [string]: H.ModuleTree } = {}
 local count = 0
 -- A fresh loader, as a server or a client sees it.
-local function loader(is_server, attributes, src)
+local function loader(is_server: boolean, attributes: H.Properties?, src: string?)
 	src = src or "src"
 	local loaded = loads[src]
 	if not loaded then
@@ -70,11 +72,9 @@ local function loader(is_server, attributes, src)
 	end
 	count += 1
 	H.env.server, H.env.client, H.env.studio = is_server, not is_server, true
-	H.localPlayer = H.services.Players:FindFirstChild("Me") or H.player("Me")
-	H.services.Players.LocalPlayer = H.localPlayer
-	if not H.localPlayer:FindFirstChild("PlayerScripts") then
-		H.instance("Folder", "PlayerScripts", H.localPlayer)
-	end
+	local player = H.services.Players:FindFirstChild("Me") or H.player("Me")
+	H.localPlayer = player
+	H.services.Players.LocalPlayer = player
 	local old = H.services.ServerScriptService:FindFirstChild("RELOCATED_MODULES")
 	if old then
 		old:Destroy()

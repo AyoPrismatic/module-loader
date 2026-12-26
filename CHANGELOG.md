@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Enabled strict checking and optimization level 2 across the loader, both embedded Actor
+  scripts, the Lune harness and the benchmarks. Pinned Lune 0.11.1 for the offline suite.
+- Adapted upstream 4.0.1's lazy PlayerScripts lookup and parallel error tracebacks.
+  Serial client startup no longer needs PlayerScripts. The fork keeps its 3.0.4 lifecycle behavior.
+- Reused module discovery snapshots and cached folder depths during tagged relocation.
+  A single container without tags skips the deduplication pass.
+- Added tests for early client startup, both packaged Actor scripts, throwing lifecycle
+  lookups and nested relocation tags.
+
 ## ayoprismatic/module-loader 1.0.1
 
 - Discovery across multiple containers avoids repeatedly copying the accumulated module list.

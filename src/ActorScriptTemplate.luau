@@ -1,4 +1,5 @@
 --!strict
+--!optimize 2
 --@author: crusherfire
 --@date: 5/8/24
 --[[@description:
@@ -7,26 +8,26 @@
 -----------------------------
 -- DEPENDENCIES --
 -----------------------------
-local ParallelModuleLoader = require(script.Parent:WaitForChild("ParallelModuleLoader"))
-
------------------------------
--- VARIABLES --
------------------------------
-local actor: Actor = script.Parent
+local actorScript: Instance = script
+local actor = actorScript.Parent
+assert(actor and actor:IsA("Actor") and actorScript:IsA("BaseScript"), "Expected an Actor script")
+-- The loader clones this sibling into each Actor immediately before parenting it.
+local require = require
+local ParallelModuleLoader = require(actor:WaitForChild("ParallelModuleLoader"))
 
 -----------------------------
 -- HANDLERS --
 -----------------------------
 actor:BindToMessage("RequireModule", function(module: ModuleScript)
-	ParallelModuleLoader.onRequireModule(script, module)
+	ParallelModuleLoader.onRequireModule(actorScript, module)
 end)
 
 actor:BindToMessage("InitModule", function()
-	ParallelModuleLoader.onInitModule(script)
+	ParallelModuleLoader.onInitModule(actorScript)
 end)
 
 actor:BindToMessage("StartModule", function()
-	ParallelModuleLoader.onStartModule(script)
+	ParallelModuleLoader.onStartModule(actorScript)
 end)
 
 -----------------------------

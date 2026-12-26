@@ -1,5 +1,5 @@
 {
-	"passed": 25,
+	"passed": 30,
 	"failed": 0,
 	"known_failures": 0,
 	"tests": [
@@ -9,9 +9,14 @@
 		{"id": "start/errors-and-yields", "status": "pass"},
 		{"id": "tags/modules-and-folders", "status": "pass"},
 		{"id": "duplicates/same-table-runs-once", "status": "pass"},
+		{"id": "client/serial-start-before-player-scripts", "status": "pass"},
+		{"id": "actor/Server", "status": "pass"},
+		{"id": "actor/Client", "status": "pass"},
+		{"id": "actor/throwing-lifecycle-lookup", "status": "pass"},
 		{"id": "client/waits-for-the-server-and-persistent", "status": "pass"},
 		{"id": "client-loaded-state", "status": "pass"},
 		{"id": "relocation/to-replicated-storage", "status": "pass"},
+		{"id": "relocation/nested-tags-use-outermost-folder", "status": "pass"},
 		{"id": "relocation/to-server-script-service", "status": "pass"},
 		{"id": "bug/relocation-with-dots-in-names", "status": "pass"},
 		{"id": "bug/overlapping-containers", "status": "pass"},

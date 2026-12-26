@@ -1,4 +1,5 @@
 --!strict
+--!optimize 2
 --[[
 	----
 	crusherfire's Module Loader
@@ -213,10 +214,9 @@ local SETTINGS: LoaderSettings = {
 
 local PRINT_IDENTIFIER = if isClient then "[C]" else "[S]"
 local LOADED_IDENTIFIER = if isClient then "Client" else "Server"
-local ACTOR_PARENT = if isClient then (Players.LocalPlayer :: Player).PlayerScripts else game:GetService("ServerScriptService")
 local TAG: string = (script:GetAttribute("LoaderTag") :: string?) or "LOAD_MODULE"
-local RELOCATED_MODULES do
-	if RunService:IsServer() then
+local RELOCATED_MODULES: Folder? do
+	if isServer then
 		RELOCATED_MODULES = Instance.new("Folder")
 		RELOCATED_MODULES.Name = "RELOCATED_MODULES"
 		RELOCATED_MODULES.Parent = ServerScriptService
@@ -268,7 +268,7 @@ end
 --[[
 	Yields until either signal fires.
 ]]
-local function waitForEither<Func, T...>(eventYes: RBXScriptSignal, eventNo: RBXScriptSignal): boolean
+local function waitForEither(eventYes: RBXScriptSignal, eventNo: RBXScriptSignal): boolean
 	local thread = coroutine.running()
 
 	local connection1: any = nil
@@ -450,7 +450,8 @@ local function keepModule(container: Instance, module: ModuleScript): boolean
 	local ancestor: Instance? = module.Parent
 	local foundContainer = false
 	while ancestor do
-		if ancestor:IsA("Folder") then
+		local isFolder = ancestor:IsA("Folder")
+		if isFolder then
 			if clientOnly == nil then
 				clientOnly = ancestor:GetAttribute("ClientOnly")
 			end
@@ -464,7 +465,7 @@ local function keepModule(container: Instance, module: ModuleScript): boolean
 		if ancestor == container then
 			foundContainer = true
 			break
-		elseif not ancestor:IsA("Folder") then
+		elseif not isFolder then
 			return false
 		end
 		ancestor = ancestor.Parent
@@ -473,9 +474,9 @@ local function keepModule(container: Instance, module: ModuleScript): boolean
 		return false
 	end
 
-	if clientOnly and RunService:IsServer() then
+	if clientOnly and isServer then
 		return false
-	elseif serverOnly and RunService:IsClient() then
+	elseif serverOnly and isClient then
 		return false
 	elseif ignore then
 		return false
@@ -496,14 +497,17 @@ end
 -----------------------------
 
 -- Names can contain the separator. RelocatedTemplate decodes the same way.
+local ENCODE_SEGMENT = { ["/"] = "%2F", ["%"] = "%25" }
+local DECODE_SEGMENT = { ["%2F"] = "/", ["%25"] = "%" }
+
 local function encodeSegment(name: string): string
-	return (string.gsub(name, "[/%%]", { ["/"] = "%2F", ["%"] = "%25" }))
+	return (string.gsub(name, "[/%%]", ENCODE_SEGMENT))
 end
 
 local function splitPath(path: string): { string }
 	local segments = string.split(path, "/")
 	for i, segment in segments do
-		segments[i] = string.gsub(segment, "%%2[F5]", { ["%2F"] = "/", ["%25"] = "%" })
+		segments[i] = string.gsub(segment, "%%2[F5]", DECODE_SEGMENT)
 	end
 	return segments
 end
@@ -675,14 +679,15 @@ local function isMarkedForReplicatedRelocation(module: ModuleScript, container: 
 	local ancestor: Instance? = module.Parent
 	local foundContainer = false
 	while ancestor do
-		if ancestor:IsA("Folder") and effective == nil then
+		local isFolder = ancestor:IsA("Folder")
+		if isFolder and effective == nil then
 			effective = ancestor:GetAttribute("RelocateToReplicatedStorage")
 		end
 		if ancestor == container then
 			-- Read the container's own value (above) before stopping; never walk past it.
 			foundContainer = true
 			break
-		elseif not ancestor:IsA("Folder") then
+		elseif not isFolder then
 			return false
 		end
 		ancestor = ancestor.Parent
@@ -751,7 +756,7 @@ local function tryRelocateModule(
 		return destination
 	end
 	-- RelocateToServerScriptService opts out of any ancestor folder's cascade; the move
-	-- itself happens post-require in loadModule.attemptRelocate. Stamp ServerOnly now so a
+	-- itself happens post-require in attemptRelocate. Stamp ServerOnly now so a
 	-- concurrently loading client cannot require the module before it is hidden. Explicit
 	-- user values win over the stamp.
 	if directSSS then
@@ -901,9 +906,16 @@ local function relocateToReplicatedStoragePass(containers: { Instance }): { Relo
 				table.insert(taggedModules, tagged)
 			end
 		end
-		table.sort(taggedFolders, function(a, b)
-			return getDepthInHierarchy(a, game) < getDepthInHierarchy(b, game)
-		end)
+		if #taggedFolders > 1 then
+			-- Read each parent chain once, before any relocation changes the hierarchy.
+			local depths: { [Folder]: number } = {}
+			for _, folder in taggedFolders do
+				depths[folder] = getDepthInHierarchy(folder, game)
+			end
+			table.sort(taggedFolders, function(a, b)
+				return depths[a] < depths[b]
+			end)
+		end
 
 		for _, folder in ipairs(taggedFolders) do
 			for _, descendant in folder:GetDescendants() do
@@ -920,47 +932,58 @@ local function relocateToReplicatedStoragePass(containers: { Instance }): { Relo
 	return manifest
 end
 
-local function loadModule(module: ModuleScript)
-	-- attempts to relocate the module, if eligible
-	local function attemptRelocate(module: ModuleScript)
-		if RunService:IsClient() then
-			return
-		end
-		if not module:GetAttribute("RelocateToServerScriptService") then
-			return
-		end
-		if module:IsDescendantOf(ServerScriptService) then
-			-- Already relocated by this loader (double discovery through overlapping routes).
-			if module:IsDescendantOf(RELOCATED_MODULES) then
-				return
-			end
-			-- A module under a RelocateToReplicatedStorage folder uses RelocateToServerScriptService
-			-- as a cascade opt-out: it is meant to stay on the server, so being already in
-			-- ServerScriptService is correct, not a mistake. Only warn about a genuinely redundant
-			-- attribute (no relocating ancestor folder to opt out of).
-			if not isOptingOutOfReplicatedRelocation(module) then
-				warn(
-					`RelocateToServerScriptService attribute is enabled on module '{module:GetFullName()}' that's already in ServerScriptService`
-				)
-			end
-			return
-		end
-		local relocatedTemplate = script:FindFirstChild("RelocatedTemplate")
-		assert(relocatedTemplate, "ModuleLoader missing RelocatedTemplate child")
-		local relocatedParent: Instance = RELOCATED_MODULES
-		if RELOCATED_MODULES:FindFirstChild(module.Name) then
-			-- The destination is flat and pointers resolve by name.
-			relocatedParent = createCollisionFolder(RELOCATED_MODULES, module.Name)
-		end
-		local clone = relocatedTemplate:Clone()
-		clone.Name = module.Name
-		clone:SetAttribute("ServerOnly", true)
-		clone:SetAttribute("_RelocatedService", "ServerScriptService")
-		clone.Parent = module.Parent
-		module.Parent = relocatedParent
-		clone:SetAttribute("_RelocatedPath", getDottedPathFromService(module, RELOCATED_MODULES))
+local function attemptRelocate(module: ModuleScript)
+	local relocatedRoot = RELOCATED_MODULES
+	if not relocatedRoot or isClient then
+		return
 	end
+	if not module:GetAttribute("RelocateToServerScriptService") then
+		return
+	end
+	if module:IsDescendantOf(ServerScriptService) then
+		-- Already relocated by this loader (double discovery through overlapping routes).
+		if module:IsDescendantOf(relocatedRoot) then
+			return
+		end
+		-- A module under a RelocateToReplicatedStorage folder uses RelocateToServerScriptService
+		-- as a cascade opt-out: it is meant to stay on the server, so being already in
+		-- ServerScriptService is correct, not a mistake. Only warn about a genuinely redundant
+		-- attribute (no relocating ancestor folder to opt out of).
+		if not isOptingOutOfReplicatedRelocation(module) then
+			warn(
+				`RelocateToServerScriptService attribute is enabled on module '{module:GetFullName()}' that's already in ServerScriptService`
+			)
+		end
+		return
+	end
+	local relocatedTemplate = script:FindFirstChild("RelocatedTemplate")
+	assert(relocatedTemplate, "ModuleLoader missing RelocatedTemplate child")
+	local relocatedParent: Instance = relocatedRoot
+	if relocatedRoot:FindFirstChild(module.Name) then
+		-- The destination is flat and pointers resolve by name.
+		relocatedParent = createCollisionFolder(relocatedRoot, module.Name)
+	end
+	local clone = relocatedTemplate:Clone()
+	clone.Name = module.Name
+	clone:SetAttribute("ServerOnly", true)
+	clone:SetAttribute("_RelocatedService", "ServerScriptService")
+	local originalParent = module.Parent
+	if originalParent then
+		clone.Parent = originalParent
+	end
+	module.Parent = relocatedParent
+	clone:SetAttribute("_RelocatedPath", getDottedPathFromService(module, relocatedRoot))
+end
 
+-- On early client startup PlayerScripts may not exist yet. Only Actors need it.
+local function getActorParentAsync(): Instance
+	if isClient then
+		return (Players.LocalPlayer :: Player):WaitForChild("PlayerScripts")
+	end
+	return ServerScriptService
+end
+
+local function loadModule(module: ModuleScript)
 	if module:GetAttribute("Parallel") then
 		local actorTemplate = if isClient then actorForClient else actorForServer
 
@@ -989,7 +1012,7 @@ local function loadModule(module: ModuleScript)
 
 			actorScript.Enabled = true
 			actorScript.Name = `Required{module.Name}`
-			newActorSystem.Parent = ACTOR_PARENT
+			newActorSystem.Parent = getActorParentAsync()
 
 			if not actorScript:GetAttribute("Loaded") then
 				actorScript:GetAttributeChangedSignal("Loaded"):Wait()
@@ -1034,11 +1057,11 @@ local function loadModule(module: ModuleScript)
 	end
 	local mainThread = coroutine.running()
 	local startTime = tick()
-	local endTime
+	local endTime = startTime
 	local executionSuccess, errMsg = false, ""
 	local thread: thread = task.spawn(function()
 		debug.setmemorycategory(`Module::{module.Name}`)
-		local success, result = xpcall(function()
+		local success, failure = xpcall(function()
 			local result = require(module) :: any
 			-- Duplicate loaded values (a pointer and its real target both discovered) register
 			-- once so Init/Start run once per result. Only tables dedup: primitives would collide
@@ -1064,21 +1087,18 @@ local function loadModule(module: ModuleScript)
 		if success then
 			-- Relocation runs after require to keep relative paths valid, and also for
 			-- duplicates so an SSS-marked module is hidden no matter which copy loaded first.
-			success, result = xpcall(attemptRelocate, debug.traceback, module)
+			success, failure = xpcall(attemptRelocate, debug.traceback, module)
 			if not success then
-				newWarn(`Failed to relocate module '{module:GetFullName()}'\n{result}`)
+				newWarn(`Failed to relocate module '{module:GetFullName()}'\n{failure}`)
 			end
 		else
-			errMsg = result
+			errMsg = failure
 		end
 		endTime = tick()
 		if coroutine.status(mainThread) == "suspended" then
 			task.spawn(mainThread)
 		end
 	end)
-	if not endTime then
-		endTime = tick()
-	end
 	if coroutine.status(thread) == "suspended" then
 		-- Only flag yielding modules that are scheduled for SSS-direction relocation,
 		-- because that's the only flow where yielding widens a real race window
@@ -1153,12 +1173,13 @@ local function initializeModule(loadedModule, module: ModuleScript)
 	end
 	local mainThread = coroutine.running()
 	local startTime = os.clock()
-	local endTime
+	local endTime = startTime
 	local executionSuccess, errMsg = false, ""
 	local thread: thread = task.spawn(function()
 		debug.setmemorycategory(`Module::{module.Name}::Init`)
 		local success, err = xpcall(function()
 			loadedModule:Init()
+			return nil
 		end, debug.traceback)
 		debug.resetmemorycategory()
 		executionSuccess = success
@@ -1172,9 +1193,6 @@ local function initializeModule(loadedModule, module: ModuleScript)
 			task.spawn(mainThread)
 		end
 	end)
-	if not endTime then
-		endTime = os.clock()
-	end
 	if coroutine.status(thread) == "suspended" then
 		local loopThread = task.spawn(function()
 			task.wait(SETTINGS.YIELD_THRESHOLD)
@@ -1231,12 +1249,13 @@ local function startModule(loadedModule, module: ModuleScript)
 	end
 	local mainThread = coroutine.running()
 	local startTime = os.clock()
-	local endTime
+	local endTime = startTime
 	local executionSuccess, errMsg = false, ""
 	local thread: thread = task.spawn(function()
 		debug.setmemorycategory(`Module::{module.Name}::Start`)
 		local success, err = xpcall(function()
 			loadedModule:Start()
+			return nil
 		end, debug.traceback)
 		debug.resetmemorycategory()
 		executionSuccess = success
@@ -1250,9 +1269,6 @@ local function startModule(loadedModule, module: ModuleScript)
 			task.spawn(mainThread)
 		end
 	end)
-	if not endTime then
-		endTime = os.clock()
-	end
 	if coroutine.status(thread) == "suspended" then
 		local loopThread = task.spawn(function()
 			task.wait(SETTINGS.YIELD_THRESHOLD)
@@ -1280,27 +1296,44 @@ end
 	Gets all modules to be loaded in order.
 ]]
 local function getModules(containers: { Instance }): { ModuleScript }
-	local batches = {}
-	for _, container in ipairs(containers) do
-		local modules = findAllFromClass("ModuleScript", container, SETTINGS.FOLDER_SEARCH_DEPTH)
-		table.insert(batches, filter(modules, function(module)
-			return keepModule(container, module)
-		end))
+	local batches = table.create(#containers) :: { { ModuleScript } }
+	for index, container in ipairs(containers) do
+		-- Filter the private snapshot in place. Custom predicates must still see every
+		-- candidate in forward order, even across overlapping containers.
+		local modules = findAllFromClass("ModuleScript", container, SETTINGS.FOLDER_SEARCH_DEPTH) :: { ModuleScript }
+		local kept = 0
+		for _, module in modules do
+			if keepModule(container, module) then
+				kept += 1
+				modules[kept] = module
+			end
+		end
+		for i = #modules, kept + 1, -1 do
+			modules[i] = nil
+		end
+		batches[index] = modules
 	end
 
-	-- later containers come first; containers can overlap, so a module keeps its first position
-	local totalModules = {}
+	local useTags = SETTINGS.USE_COLLECTION_SERVICE and TAG ~= ""
 	local found: { [ModuleScript]: true } = {}
-	for i = #batches, 1, -1 do
-		for _, module in batches[i] do
-			if not found[module] then
-				found[module] = true
-				table.insert(totalModules, module)
+	local totalModules: { ModuleScript }
+	if #batches == 1 and not useTags then
+		-- A single traversal cannot contain the same instance twice.
+		totalModules = batches[1]
+	else
+		-- Later containers come first. Overlapping routes keep the first position.
+		totalModules = {}
+		for i = #batches, 1, -1 do
+			for _, module in batches[i] do
+				if not found[module] then
+					found[module] = true
+					table.insert(totalModules, module)
+				end
 			end
 		end
 	end
 
-	if SETTINGS.USE_COLLECTION_SERVICE and TAG ~= "" then
+	if useTags then
 		local function addTaggedModule(parent: Instance, module: ModuleScript)
 			if not keepModule(parent, module) then
 				return
@@ -1590,10 +1623,11 @@ local function waitForRelocatedTree()
 		end
 		-- Children that moved with the module may replicate after the module itself.
 		local leaf = current :: Instance
-		while #leaf:GetDescendants() < expectedDescendants and os.clock() < deadline do
-			task.wait(0.1)
-		end
 		local actualDescendants = #leaf:GetDescendants()
+		while actualDescendants < expectedDescendants and os.clock() < deadline do
+			task.wait(0.1)
+			actualDescendants = #leaf:GetDescendants()
+		end
 		if actualDescendants < expectedDescendants then
 			table.insert(missing, `{entry.RelocatedPath} ({actualDescendants}/{expectedDescendants} descendants)`)
 		end

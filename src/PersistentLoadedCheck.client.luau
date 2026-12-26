@@ -1,4 +1,5 @@
 --!strict
+--!optimize 2
 -- Copied into ReplicatedFirst to ensure capturing PersistentLoaded event on client-side.
 -- workspace is not properly replicated until after game.Loaded (cannot set attributes on workspace pre-Loaded)
 local persistentFired = false
