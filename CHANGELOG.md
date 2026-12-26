@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## ayoprismatic/module-loader 1.0.2
 
 - Enabled strict checking and optimization level 2 across the loader, both embedded Actor
   scripts, the Lune harness and the benchmarks. Pinned Lune 0.11.1 for the offline suite.
